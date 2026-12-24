@@ -141,6 +141,11 @@ def status_lines(r):
         if n := sum(1 for c in r["deleted"] if c.side == side):
             out.append((f"− {plural(n)} deleted on {here}: two-way sync will delete "
                         f"{'it' if n == 1 else 'them'} from {there}", "boof-minus"))
+    for group in r["clashes"][:3]:
+        out.append(("⚠ Names differ only by upper/lower case, so they're skipped until you "
+                    "rename one: " + ", ".join(group), "boof-warn"))
+    if len(r["clashes"]) > 3:
+        out.append((f"⚠ …and {len(r['clashes']) - 3} more like that", "boof-warn"))
     return out
 
 
@@ -289,7 +294,7 @@ class Row(Gtk.Box):
             self.status.get_style_context().add_class("boof-error")
             return
         up, down = len(r["up"]), len(r["down"])
-        text = f"↑ {up:,}   ↓ {down:,}" if up or down else "✓ In sync"
+        text = f"↑ {up:,}   ↓ {down:,}" if up or down or r["clashes"] else "✓ In sync"
         self.status.set_text(f"{text}  ·  cloud checked {ago(r['cloud_time'])}")
 
 

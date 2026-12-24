@@ -69,6 +69,8 @@ re-read every time. "Check now" and two-way sync always re-read the cloud.
 - **Counts can be out of date.** Cloud changes made elsewhere show up at the next cloud check.
 - **Moved files look like one new and one old file.** ↑ uploads the new location but
   leaves the old copy on the cloud; only a two-way sync removes it.
+- **OneDrive ignores upper/lower case.** It can't hold both `tank.stl` and `tank.STL`.
+  BoofDrive skips such files, and won't two-way sync the folder until you rename one.
 - **Undo isn't a backup.** It covers only BoofDrive's own transfers, for a limited
   time, and doesn't remove files a transfer added.
 - **One job at a time**, and a whole remote can't be paired, only folders inside it.

@@ -131,6 +131,26 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(self.tree(self.cloud)["f1.txt"], "newer on cloud")
         self.assertEqual(self.tree(self.cloud)["x.txt"], "x")
 
+    def test_case_clashes(self):
+        self.synced()
+        self.engine._ignores_case = lambda remote: True
+        self.put(self.pc, "cad/tank.stl", "small")
+        self.put(self.pc, "cad/tank.STL", "bigger one")
+        self.put(self.pc, "fine.txt", "ok")
+        r = self.engine.check(self.pair)
+        self.assertEqual(r["clashes"], [["cad/tank.STL", "cad/tank.stl"]])
+        self.assertEqual([c.path for c in r["up"]], ["fine.txt"])  # clash left alone
+        with self.assertRaisesRegex(RcloneError, "tank.STL.*Rename"):
+            self.engine.plan(self.pair, SYNC)
+        (self.pc / "cad/tank.STL").rename(self.pc / "cad/tank big.stl")
+        self.assertEqual(self.go(SYNC)["status"], "ok")
+        self.assertEqual(self.tree(self.pc), self.tree(self.cloud))
+        # Same file spelled differently on each side
+        (self.pc / "fine.txt").rename(self.pc / "Fine.txt")
+        with self.assertRaises(RcloneError):
+            self.engine.plan(self.pair, SYNC)
+        self.assertEqual(self.engine._case_clashes(["A/x", "a/y", "b/z"]), [["A", "a"]])
+
     def test_check_predicts_sync_deletions(self):
         self.put(self.pc, "caf\u00e9 \"q\".txt", "odd name", age=1000)
         self.synced()

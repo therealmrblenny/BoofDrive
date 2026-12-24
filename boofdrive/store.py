@@ -106,12 +106,12 @@ class Store:
     def runs(self):
         """All runs, newest first."""
         out = []
-        for f in sorted(self.runs_dir.glob("*.json"), reverse=True):
+        for f in self.runs_dir.glob("*.json"):
             try:
                 out.append(json.loads(f.read_text()))
             except (OSError, ValueError):
                 continue
-        return out
+        return sorted(out, key=lambda r: r["started"], reverse=True)
 
     def mark_interrupted(self):
         """Call once at start-up: anything still 'running' was cut off."""

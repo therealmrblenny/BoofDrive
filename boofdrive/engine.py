@@ -64,7 +64,7 @@ class Engine:
         self.base = [rclone, *extra]
         self._proc = None
         self._cancel = threading.Event()
-        self._hash_types = {}
+        self._feature_cache = {}
 
     # ── running rclone ────────────────────────────────────────────
     def cancel(self):
@@ -142,13 +142,55 @@ class Engine:
         return [a for x in self.store.config["excludes"] for a in ("--exclude", x)]
 
     def _hash_type(self, remote):
+        known = self._features(remote).get("Hashes") or []
+        return "quickxor" if "quickxor" in known else known[0] if known else None
+
+    def _features(self, remote):
         name = remote.split(":")[0]
-        if name not in self._hash_types:
-            info = json.loads(self._quick(["backend", "features", name + ":"]))
-            known = info.get("Hashes") or []
-            self._hash_types[name] = ("quickxor" if "quickxor" in known
-                                      else known[0] if known else None)
-        return self._hash_types[name]
+        if name not in self._feature_cache:
+            self._feature_cache[name] = json.loads(
+                self._quick(["backend", "features", name + ":"]))
+        return self._feature_cache[name]
+
+    def _ignores_case(self, remote):
+        return bool(self._features(remote).get("Features", {}).get("CaseInsensitive"))
+
+    @staticmethod
+    def _case_clashes(*listings):
+        """Groups of paths that differ only by upper/lower case.
+
+        OneDrive treats those as one file, so they'd overwrite each other.
+        Folders count too, if differently spelled versions both hold files.
+        """
+        groups = {}
+        for path in {p for listing in listings for p in listing}:
+            while path:
+                groups.setdefault(path.casefold(), set()).add(path)
+                path = path.rpartition("/")[0]
+        found = sorted(sorted(g) for g in groups.values() if len(g) > 1)
+        # Report just the topmost clash, not everything beneath it.
+        tops = {g[0].casefold() for g in found}
+        return [g for g in found if not any(
+            g[0].casefold().startswith(t + "/") for t in tops)]
+
+    @staticmethod
+    def _clash_text(clashes):
+        shown = "; ".join(" and ".join(f"“{p}”" for p in g) for g in clashes[:3])
+        more = f"; and {len(clashes) - 3} more" if len(clashes) > 3 else ""
+        return ("The cloud ignores upper/lower case, so it can't keep these apart: "
+                f"{shown}{more}. Rename one of each, then sync again.")
+
+    def _stop_on_clashes(self, pair):
+        if not self._ignores_case(pair["remote"]):
+            return
+        clashes = self._case_clashes(self._list(pair["local"]))
+        saved = self._load_cloud(pair)
+        if not clashes and saved and self._case_clashes(self._list(pair["local"]),
+                                                        saved["files"]):
+            # Spelled differently on each side, by a remembered listing: make sure.
+            clashes = self._case_clashes(self._list(pair["local"]), self._list(pair["remote"]))
+        if clashes:
+            raise RcloneError(self._clash_text(clashes))
 
     def _list(self, path, hash_type=None):
         args = ["lsjson", "-R", "--files-only", "--no-mimetype", *self._excludes(), path]
@@ -227,13 +269,18 @@ class Engine:
         for path, (size, _, _) in remote.items():
             if path not in local:
                 down.append(Change("copy", "local", path, size))
+        clashes = (self._case_clashes(local, remote) if self._ignores_case(pair["remote"]) else [])
         same = self._same_content(pair, unsure, local, remote, hash_type)
         for path in unsure:
             if path not in same:
                 self._differs(path, local, remote, up, down)
-        for changes in (up, down):
+        deleted = self._deleted(pair, local, remote)
+        tops = tuple(g[0].casefold() for g in clashes)
+        for changes in (up, down, deleted):  # leave clashing files alone until renamed
+            changes[:] = [c for c in changes if not any(
+                c.path.casefold() == t or c.path.casefold().startswith(t + "/") for t in tops)]
             changes.sort(key=lambda c: c.path.lower())
-        return {"up": up, "down": down, "deleted": self._deleted(pair, local, remote),
+        return {"up": up, "down": down, "deleted": deleted, "clashes": clashes,
                 "cloud_time": cloud_time}
 
     def _deleted(self, pair, local, remote):
@@ -338,6 +385,7 @@ class Engine:
             if not json.loads(self._output(["lsjson", pair["remote"]])):
                 raise RcloneError("The remote folder is empty. Stopped, so the sync "
                                   "doesn't delete everything on this PC.")
+        self._stop_on_clashes(pair)
         plan = Plan(pair, SYNC, first_sync=first)
         code, errors = self._dry_run(plan, force=False)
         safety = next((e for e in errors if "Safety abort" in e), None)
@@ -355,8 +403,9 @@ class Engine:
         if "resync" in text.lower():
             # rclone has lost track of the last sync. Start again with a merge.
             shutil.rmtree(self._state_dir(pair), ignore_errors=True)
-            return ("rclone lost track of the last sync. Press sync again to merge "
-                    "both sides afresh (a merge deletes nothing).")
+            return (f"The two sides didn't match afterwards. First problem: {errors[0]}. "
+                    "The next sync will merge both sides afresh, which deletes nothing. If it "
+                    "stops here again, that file needs sorting out first.")
         return errors[0] if errors else "rclone failed without saying why"
 
     def _dry_run(self, plan, force):

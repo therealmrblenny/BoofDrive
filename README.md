@@ -85,3 +85,7 @@ re-read every time. "Check now" and two-way sync always re-read the cloud.
     python3 -m unittest
 
 They run real rclone on temporary local folders and never touch a real remote.
+
+## Licence
+
+[MIT](LICENSE)

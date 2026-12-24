@@ -174,23 +174,41 @@ class Engine:
             g[0].casefold().startswith(t + "/") for t in tops)]
 
     @staticmethod
-    def _clash_text(clashes):
+    def _clash_list(clashes):
         shown = "; ".join(" and ".join(f"“{p}”" for p in g) for g in clashes[:3])
-        more = f"; and {len(clashes) - 3} more" if len(clashes) > 3 else ""
-        return ("The cloud ignores upper/lower case, so it can't keep these apart: "
-                f"{shown}{more}. Rename one of each, then sync again.")
+        return shown + (f"; and {len(clashes) - 3} more" if len(clashes) > 3 else "")
 
     def _stop_on_clashes(self, pair):
+        """Empty folders count here: beside a look-alike, they can make bisync think
+        the other folder's files are gone, and delete them from the cloud."""
         if not self._ignores_case(pair["remote"]):
             return
-        clashes = self._case_clashes(self._list(pair["local"]))
-        saved = self._load_cloud(pair)
-        if not clashes and saved and self._case_clashes(self._list(pair["local"]),
-                                                        saved["files"]):
-            # Spelled differently on each side, by a remembered listing: make sure.
-            clashes = self._case_clashes(self._list(pair["local"]), self._list(pair["remote"]))
+        local, saved = self._names(pair["local"]), self._load_cloud(pair)
+        clashes = self._case_clashes(local)
         if clashes:
-            raise RcloneError(self._clash_text(clashes))
+            raise RcloneError(
+                "The cloud ignores upper/lower case, so it can't keep these apart: "
+                f"{self._clash_list(clashes)}. On this PC, rename one of each (or delete it "
+                "if it's an empty folder), then sync again.")
+        if saved and not self._case_clashes(local, saved["files"]):
+            return
+        remote = self._names(pair["remote"])  # nothing remembered, or it clashes: look
+        clashes = self._case_clashes(local, remote)
+        if clashes:
+            pairs = [(next((p for p in g if p in local), g[0]),
+                      next((p for p in g if p not in local), g[-1])) for g in clashes]
+            shown = "; ".join(f"“{here}” on this PC is “{there}” in the cloud"
+                              for here, there in pairs[:3])
+            more = f"; and {len(pairs) - 3} more" if len(pairs) > 3 else ""
+            raise RcloneError(
+                f"Same name, different upper/lower case: {shown}{more}. If they're the same "
+                "thing, make the names match. If not, rename the one in the cloud (on the "
+                "OneDrive website, say). Then sync again.")
+
+    def _names(self, path):
+        """Every file and folder, empty folders included."""
+        return {f["Path"] for f in json.loads(self._output(
+            ["lsjson", "-R", "--no-modtime", "--no-mimetype", *self._excludes(), path]))}
 
     def _list(self, path, hash_type=None):
         args = ["lsjson", "-R", "--files-only", "--no-mimetype", *self._excludes(), path]
@@ -269,13 +287,17 @@ class Engine:
         for path, (size, _, _) in remote.items():
             if path not in local:
                 down.append(Change("copy", "local", path, size))
-        clashes = (self._case_clashes(local, remote) if self._ignores_case(pair["remote"]) else [])
+        clashes = blocked = []
+        if self._ignores_case(pair["remote"]):
+            blocked = self._case_clashes(local, remote)
+            # Empty look-alike folders only matter to a two-way sync, not to the arrows.
+            clashes = self._case_clashes(local, remote, self._names(pair["local"]))
         same = self._same_content(pair, unsure, local, remote, hash_type)
         for path in unsure:
             if path not in same:
                 self._differs(path, local, remote, up, down)
         deleted = self._deleted(pair, local, remote)
-        tops = tuple(g[0].casefold() for g in clashes)
+        tops = tuple(g[0].casefold() for g in blocked)
         for changes in (up, down, deleted):  # leave clashing files alone until renamed
             changes[:] = [c for c in changes if not any(
                 c.path.casefold() == t or c.path.casefold().startswith(t + "/") for t in tops)]

@@ -142,8 +142,8 @@ def status_lines(r):
             out.append((f"− {plural(n)} deleted on {here}: two-way sync will delete "
                         f"{'it' if n == 1 else 'them'} from {there}", "boof-minus"))
     for group in r["clashes"][:3]:
-        out.append(("⚠ Names differ only by upper/lower case, so they're skipped until you "
-                    "rename one: " + ", ".join(group), "boof-warn"))
+        out.append(("⚠ Names differ only by upper/lower case. Rename one, or delete it if "
+                    "it's an empty folder; two-way sync waits until then: " + ", ".join(group), "boof-warn"))
     if len(r["clashes"]) > 3:
         out.append((f"⚠ …and {len(r['clashes']) - 3} more like that", "boof-warn"))
     return out

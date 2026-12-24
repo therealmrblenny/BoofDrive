@@ -26,8 +26,8 @@ transferred in the background, and every transfer shows a summary and asks once.
 
 3. Click the blue cloud in the tray, then **+** to pair a folder on your PC with one
    on OneDrive. Typing a new name on either side creates that folder.
-4. Optional: `./install.sh` adds a menu entry and starts it at login
-   (`./install.sh --remove` reverses that).
+4. Optional: tick *Start BoofDrive when I log in* in Settings, or run `./install.sh`
+   to get that plus a menu entry (`./install.sh --remove` reverses both).
 
 BoofDrive never sees your password. rclone keeps the login in its own config file.
 

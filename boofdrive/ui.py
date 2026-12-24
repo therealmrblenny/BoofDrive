@@ -554,6 +554,9 @@ class SettingsWindow(Window):
             grid.attach(text, 0, i, 1, 1)
             grid.attach(spin, 1, i, 1, 1)
             self.spins[key] = spin
+        self.login = Gtk.CheckButton(label="Start BoofDrive when I log in",
+                                     active=app.store.starts_at_login())
+        self.body.pack_start(self.login, False, False, 0)
         self.body.pack_start(grid, False, False, 0)
         self.body.pack_start(label("The most recent undo is always kept, even if it's over the "
                                    "limit. Undo files on the cloud use your OneDrive space.",
@@ -565,6 +568,7 @@ class SettingsWindow(Window):
         for key, spin in self.spins.items():
             self.app.store.config[key] = spin.get_value_as_int()
         self.app.store.save()
+        self.app.store.set_start_at_login(self.login.get_active())
         self.close()
 
 

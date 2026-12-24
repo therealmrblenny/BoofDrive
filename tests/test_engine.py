@@ -253,6 +253,20 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(self.tree(self.pc), self.tree(self.cloud))
         self.assertEqual(len(self.tree(self.pc)), 13)
 
+    def test_start_at_login(self):
+        s = self.store
+        self.assertFalse(s.starts_at_login())
+        s.set_start_at_login(True)
+        self.assertTrue(s.starts_at_login())
+        self.assertTrue(str(s.autostart_file).startswith(str(self.tmp)))
+        with open(s.autostart_file, "a") as f:  # switched off in Mint's own tool
+            f.write("X-GNOME-Autostart-enabled=false\n")
+        self.assertFalse(s.starts_at_login())
+        s.set_start_at_login(True)
+        self.assertTrue(s.starts_at_login())
+        s.set_start_at_login(False)
+        self.assertFalse(s.autostart_file.exists())
+
     def test_bad_mappings_rejected(self):
         bad = self.store.pair_problem
         self.assertTrue(bad(str(self.pc), "Fake:")[0])

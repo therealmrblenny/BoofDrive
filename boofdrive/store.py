@@ -17,6 +17,7 @@ DEFAULTS = {
                  "desktop.ini", ".DS_Store", ".boofdrive-undo/**"],
 }
 UNDO_DIR = ".boofdrive-undo"
+ROOT = Path(__file__).resolve().parent.parent
 RUN_ID = re.compile(r"^\d{8}-\d{6}-[0-9a-f]{4}$")
 
 
@@ -51,6 +52,32 @@ class Store:
         if self.config_file.exists():
             self.config.update(json.loads(self.config_file.read_text()))
         self.config["pairs"] = list(self.config["pairs"])
+
+    # ── start at login (the same file install.sh writes) ──────────
+    @property
+    def autostart_file(self):
+        return _xdg("XDG_CONFIG_HOME", ".config") / "autostart/boofdrive.desktop"
+
+    def starts_at_login(self):
+        try:
+            text = self.autostart_file.read_text()
+        except OSError:
+            return False
+        # Mint's own Startup Applications tool switches entries off like this.
+        return not re.search(r"^(X-GNOME-Autostart-enabled=false|Hidden=true)\s*$", text, re.M)
+
+    def set_start_at_login(self, on):
+        if on == self.starts_at_login():
+            return
+        if not on:
+            self.autostart_file.unlink(missing_ok=True)
+            return
+        self.autostart_file.parent.mkdir(parents=True, exist_ok=True)
+        self.autostart_file.write_text(
+            "[Desktop Entry]\nType=Application\nName=BoofDrive\n"
+            "Comment=Sync folders with OneDrive when you choose to\n"
+            f'Exec=python3 "{ROOT}/run.py"\n'
+            f"Icon={ROOT}/boofdrive/icons/boofdrive.svg\nCategories=Utility;FileTools;\n")
 
     def save(self):
         write_json(self.config_file, self.config)
